@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# Install the patchbuild daily timer on Buildbox. Run from the repo clone as brad, with sudo rights.
+set -euo pipefail
+cd "$(dirname "$0")"
+[ -f "$HOME/.config/patched-builds/secrets.env" ] || {
+  echo "Missing ~/.config/patched-builds/secrets.env (AMO_JWT_ISSUER, AMO_JWT_SECRET, NTFY_URL)" >&2; exit 1; }
+chmod 600 "$HOME/.config/patched-builds/secrets.env"
+python3 -m unittest discover -s tests -q
+sudo install -m 644 systemd/patchbuild.service systemd/patchbuild.timer /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now patchbuild.timer
+systemctl list-timers patchbuild.timer --no-pager

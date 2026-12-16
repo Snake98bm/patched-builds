@@ -1,0 +1,12 @@
+# Bitwarden browser extension for Firefox, with Brad's "PIN + code" autofill patch.
+# Upstream PR (closed by Bitwarden, Dec 16 2026): https://github.com/bitwarden/clients/pull/25737
+upstream = "https://github.com/bitwarden/clients.git"
+tag_pattern = 'browser-v(?P<version>\d+\.\d+\.\d+)'
+build = "build.sh"
+publish = "publishers/firefox-unlisted.py"
+
+[firefox]
+addon_id = "bitwarden-pin-totp@snake98bm"
+addon_name = "Bitwarden (PIN + code)"
+zip = "firefox.zip"
+release_repo = "Snake98bm/patched-builds"
