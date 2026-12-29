@@ -5,7 +5,7 @@ when upstream makes a new release.
 
 | Program | Upstream | What the patch does | Install |
 |---|---|---|---|
-| `bitwarden-firefox` | [bitwarden/clients](https://github.com/bitwarden/clients) browser releases | Autofill the password plus the current TOTP code ("PIN + code" logins). Opt in per item with a custom field `autofill-password-with-totp` (checkbox ticked = PIN then code; text `prepend` = code then PIN). | Firefox add-on, signed by Mozilla as an unlisted add-on, updates itself from [`updates/bitwarden-firefox.json`](updates/bitwarden-firefox.json). Get the newest `.xpi` from [Releases](../../releases). |
+| `bitwarden-firefox` | [bitwarden/clients](https://github.com/bitwarden/clients) browser releases | 1) Autofill the password plus the current TOTP code ("PIN + code" logins): opt in per item with a custom field `autofill-password-with-totp` (checkbox ticked = PIN then code; text `prepend` = code then PIN). 2) Quick type filter chips (All, Login, Card, Identity, Note, ...) always shown under the vault search. | Firefox add-on, signed by Mozilla as an unlisted add-on, updates itself from [`updates/bitwarden-firefox.json`](updates/bitwarden-firefox.json). Get the newest `.xpi` from [Releases](../../releases). |
 
 ## How it works
 

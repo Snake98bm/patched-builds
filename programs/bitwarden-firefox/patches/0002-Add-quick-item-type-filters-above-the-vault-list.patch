@@ -1,0 +1,249 @@
+From 076e4e32af0752040c86d049f96c34aa3d6dc650 Mon Sep 17 00:00:00 2001
+From: Snake98bm <37090258+Snake98bm@users.noreply.github.com>
+Date: Mon, 28 Dec 2026 19:22:05 +0000
+Subject: [PATCH 2/2] Add quick item type filters above the vault list
+
+An always-visible row of chips (All, Login, Card, Identity, Note, SSH key,
+and any other types the account can use) under the vault search. One click
+shows only that type; clicking it again, or All, shows everything. It sets
+the same cipherType filter as the Type chip in the filter panel, so the two
+stay in step.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_016gRbkYjWoDBbx3BYoGzd8X
+---
+ .../vault-header/vault-header.component.html  |  1 +
+ .../vault-header.component.spec.ts            |  1 +
+ .../vault-header/vault-header.component.ts    |  2 +
+ ...vault-quick-type-filters.component.spec.ts | 90 +++++++++++++++++++
+ .../vault-quick-type-filters.component.ts     | 77 ++++++++++++++++
+ 5 files changed, 171 insertions(+)
+ create mode 100644 apps/browser/src/vault/popup/components/vault/vault-quick-type-filters/vault-quick-type-filters.component.spec.ts
+ create mode 100644 apps/browser/src/vault/popup/components/vault/vault-quick-type-filters/vault-quick-type-filters.component.ts
+
+diff --git a/apps/browser/src/vault/popup/components/vault/vault-header/vault-header.component.html b/apps/browser/src/vault/popup/components/vault/vault-header/vault-header.component.html
+index 073210cd..d429f13f 100644
+--- a/apps/browser/src/vault/popup/components/vault/vault-header/vault-header.component.html
++++ b/apps/browser/src/vault/popup/components/vault/vault-header/vault-header.component.html
+@@ -26,6 +26,7 @@
+     }
+   </div>
+ </div>
++<app-vault-quick-type-filters></app-vault-quick-type-filters>
+ <bit-disclosure
+   #disclosureRef
+   [open]="initialDisclosureVisibility$ | async"
+diff --git a/apps/browser/src/vault/popup/components/vault/vault-header/vault-header.component.spec.ts b/apps/browser/src/vault/popup/components/vault/vault-header/vault-header.component.spec.ts
+index fe2291d0..4685a615 100644
+--- a/apps/browser/src/vault/popup/components/vault/vault-header/vault-header.component.spec.ts
++++ b/apps/browser/src/vault/popup/components/vault/vault-header/vault-header.component.spec.ts
+@@ -97,6 +97,7 @@ describe("VaultHeaderComponent", () => {
+             numberOfAppliedFilters$,
+             filters$: new BehaviorSubject(emptyForm),
+             filterForm: new FormBuilder().group(emptyForm),
++            cipherTypes$: new BehaviorSubject([]),
+             filterVisibilityState$: state$,
+             updateFilterVisibility: update,
+           },
+diff --git a/apps/browser/src/vault/popup/components/vault/vault-header/vault-header.component.ts b/apps/browser/src/vault/popup/components/vault/vault-header/vault-header.component.ts
+index b9a07072..39761352 100644
+--- a/apps/browser/src/vault/popup/components/vault/vault-header/vault-header.component.ts
++++ b/apps/browser/src/vault/popup/components/vault/vault-header/vault-header.component.ts
+@@ -15,6 +15,7 @@ import {
+ import { runInsideAngular } from "../../../../../platform/browser/run-inside-angular.operator";
+ import { VaultPopupListFiltersService } from "../../../services/vault-popup-list-filters.service";
+ import { VaultListFiltersComponent } from "../vault-list-filters/vault-list-filters.component";
++import { VaultQuickTypeFiltersComponent } from "../vault-quick-type-filters/vault-quick-type-filters.component";
+ import { VaultSearchComponent } from "../vault-search/vault-search.component";
+ 
+ // FIXME(https://bitwarden.atlassian.net/browse/CL-764): Migrate to OnPush
+@@ -25,6 +26,7 @@ import { VaultSearchComponent } from "../vault-search/vault-search.component";
+   imports: [
+     VaultSearchComponent,
+     VaultListFiltersComponent,
++    VaultQuickTypeFiltersComponent,
+     DisclosureComponent,
+     IconButtonModule,
+     DisclosureTriggerForDirective,
+diff --git a/apps/browser/src/vault/popup/components/vault/vault-quick-type-filters/vault-quick-type-filters.component.spec.ts b/apps/browser/src/vault/popup/components/vault/vault-quick-type-filters/vault-quick-type-filters.component.spec.ts
+new file mode 100644
+index 00000000..3d24201c
+--- /dev/null
++++ b/apps/browser/src/vault/popup/components/vault/vault-quick-type-filters/vault-quick-type-filters.component.spec.ts
+@@ -0,0 +1,90 @@
++import { ComponentFixture, TestBed } from "@angular/core/testing";
++import { FormBuilder } from "@angular/forms";
++import { BehaviorSubject } from "rxjs";
++
++import { I18nService } from "@bitwarden/common/platform/abstractions/i18n.service";
++import { CipherType } from "@bitwarden/common/vault/enums";
++import { ChipGroupItem } from "@bitwarden/components";
++
++import {
++  PopupListFilter,
++  VaultPopupListFiltersService,
++} from "../../../services/vault-popup-list-filters.service";
++
++import { VaultQuickTypeFiltersComponent } from "./vault-quick-type-filters.component";
++
++describe("VaultQuickTypeFiltersComponent", () => {
++  let fixture: ComponentFixture<VaultQuickTypeFiltersComponent>;
++  let component: VaultQuickTypeFiltersComponent;
++  let filterForm: ReturnType<FormBuilder["group"]>;
++
++  const chips = (): ChipGroupItem[] => (component as any).chips();
++  const select = (id: string) => (component as any).select({ id, label: id });
++
++  beforeEach(async () => {
++    filterForm = new FormBuilder().group<PopupListFilter>({
++      organization: null,
++      collection: null,
++      folder: null,
++      cipherType: null,
++    });
++
++    await TestBed.configureTestingModule({
++      imports: [VaultQuickTypeFiltersComponent],
++      providers: [
++        { provide: I18nService, useValue: { t: (key: string) => key } },
++        {
++          provide: VaultPopupListFiltersService,
++          useValue: {
++            filterForm,
++            cipherTypes$: new BehaviorSubject([
++              { value: CipherType.Login, label: "typeLogin", icon: "bwi-globe" },
++              { value: CipherType.SecureNote, label: "typeNote", icon: "bwi-sticky-note" },
++            ]),
++          },
++        },
++      ],
++    }).compileComponents();
++
++    fixture = TestBed.createComponent(VaultQuickTypeFiltersComponent);
++    component = fixture.componentInstance;
++    fixture.detectChanges();
++  });
++
++  it("shows an All chip followed by one chip per item type, with All selected", () => {
++    expect(chips().map((c) => [c.label, c.variant])).toEqual([
++      ["all", "primary"],
++      ["typeLogin", "subtle"],
++      ["typeNote", "subtle"],
++    ]);
++  });
++
++  it("sets the type filter when a type chip is selected", () => {
++    select(String(CipherType.SecureNote));
++
++    expect(filterForm.value.cipherType).toBe(CipherType.SecureNote);
++    expect(chips().find((c) => c.label === "typeNote")?.variant).toBe("primary");
++    expect(chips().find((c) => c.label === "all")?.variant).toBe("subtle");
++  });
++
++  it("clears the type filter when All is selected", () => {
++    filterForm.patchValue({ cipherType: CipherType.Login });
++
++    select("all");
++
++    expect(filterForm.value.cipherType).toBeNull();
++  });
++
++  it("clears the type filter when the selected type chip is selected again", () => {
++    select(String(CipherType.Login));
++    select(String(CipherType.Login));
++
++    expect(filterForm.value.cipherType).toBeNull();
++  });
++
++  it("follows the type chosen in the filter panel", () => {
++    filterForm.patchValue({ cipherType: CipherType.Login });
++
++    expect(chips().find((c) => c.label === "typeLogin")?.variant).toBe("primary");
++  });
++});
+diff --git a/apps/browser/src/vault/popup/components/vault/vault-quick-type-filters/vault-quick-type-filters.component.ts b/apps/browser/src/vault/popup/components/vault/vault-quick-type-filters/vault-quick-type-filters.component.ts
+new file mode 100644
+index 00000000..a1af7149
+--- /dev/null
++++ b/apps/browser/src/vault/popup/components/vault/vault-quick-type-filters/vault-quick-type-filters.component.ts
+@@ -0,0 +1,77 @@
++import { ChangeDetectionStrategy, Component, computed, inject } from "@angular/core";
++import { toSignal } from "@angular/core/rxjs-interop";
++import { startWith } from "rxjs";
++
++import { JslibModule } from "@bitwarden/angular/jslib.module";
++import { I18nService } from "@bitwarden/common/platform/abstractions/i18n.service";
++import { CipherType } from "@bitwarden/common/vault/enums";
++import { ChipActionComponent, ChipGroupItem } from "@bitwarden/components";
++
++import { VaultPopupListFiltersService } from "../../../services/vault-popup-list-filters.service";
++
++const ALL = "all";
++
++/**
++ * Always-visible row of item type chips (All, Login, Card, Identity, Note, ...) above the vault
++ * list, so a type can be picked with one click instead of opening the filter panel. It drives the
++ * same `cipherType` filter as the "Type" chip in that panel, so the two always agree.
++ */
++@Component({
++  selector: "app-vault-quick-type-filters",
++  template: `<div
++    role="group"
++    class="tw-flex tw-flex-wrap tw-gap-1 tw-mt-2"
++    data-testid="quick-type-filters"
++    [attr.aria-label]="'type' | i18n"
++  >
++    @for (chip of chips(); track chip.id) {
++      <button
++        type="button"
++        bit-chip-action
++        size="small"
++        [variant]="chip.variant"
++        [startIcon]="chip.startIcon"
++        [label]="chip.label"
++        [attr.aria-pressed]="chip.variant === 'primary'"
++        (click)="select(chip)"
++      ></button>
++    }
++  </div>`,
++  imports: [ChipActionComponent, JslibModule],
++  changeDetection: ChangeDetectionStrategy.OnPush,
++})
++export class VaultQuickTypeFiltersComponent {
++  private readonly filtersService = inject(VaultPopupListFiltersService);
++  private readonly i18nService = inject(I18nService);
++  private readonly cipherTypeControl = this.filtersService.filterForm.controls.cipherType;
++
++  private readonly options = toSignal(this.filtersService.cipherTypes$, { initialValue: [] });
++  private readonly selected = toSignal(
++    this.cipherTypeControl.valueChanges.pipe(startWith(this.cipherTypeControl.value)),
++    { initialValue: null },
++  );
++
++  protected readonly chips = computed<ChipGroupItem[]>(() => {
++    const selected = this.selected() ?? null;
++    return [
++      {
++        id: ALL,
++        label: this.i18nService.t("all"),
++        startIcon: "bwi-list",
++        variant: selected === null ? "primary" : "subtle",
++      },
++      ...this.options().map((o): ChipGroupItem => ({
++        id: String(o.value),
++        label: o.label,
++        startIcon: o.icon,
++        variant: selected === o.value ? "primary" : "subtle",
++      })),
++    ];
++  });
++
++  protected select(chip: ChipGroupItem): void {
++    const type = chip.id === ALL ? null : (Number(chip.id) as CipherType);
++    // Clicking the chip that is already selected goes back to all items.
++    this.cipherTypeControl.setValue(type === this.selected() ? null : type);
++  }
++}
+-- 
+2.43.0
+
