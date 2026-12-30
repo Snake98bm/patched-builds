@@ -8,6 +8,8 @@ Type=oneshot
 User=brad
 WorkingDirectory=/home/brad/src/patched-builds
 Environment=PATH=/home/brad/.local/node/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+# Pick up patches pushed from other machines. "-": if the pull fails, still build what is here.
+ExecStartPre=-/usr/bin/git pull --ff-only
 ExecStart=/usr/bin/python3 /home/brad/src/patched-builds/patchbuild.py run
 TimeoutStartSec=4h
 Nice=10

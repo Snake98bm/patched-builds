@@ -9,6 +9,8 @@ when upstream makes a new release.
 
 ## How it works
 
+The service runs `git pull` first, so patches pushed from any machine are picked up.
+
 `patchbuild.py run` (daily on Buildbox via `systemd/patchbuild.timer`), for each `programs/<name>/program.toml`:
 
 1. Finds the newest upstream tag matching `tag_pattern`.
