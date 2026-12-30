@@ -1,0 +1,353 @@
+From 2c6159ac04daaff3592edb621fc32eb06cb7aaac Mon Sep 17 00:00:00 2001
+From: Snake98bm <37090258+Snake98bm@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 19:14:16 +0000
+Subject: [PATCH] Show quick item type filters in the new vault layout
+
+The vault list now comes in two layouts. The quick type chips were only in
+the older header, so accounts on the newer table layout didn't see them.
+
+- The chips component takes its options and selection as inputs and reports
+  clicks, so each layout binds it to its own Type filter.
+- bit-table-toolbar gets an optional [slot=below-search] row.
+- The new layout puts the chips there, driving its Type filter menu.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_016gRbkYjWoDBbx3BYoGzd8X
+---
+ .../vault-header/vault-header.component.html  |  7 +-
+ .../vault-header/vault-header.component.ts    | 14 +++-
+ .../vault-popup-list-table.component.html     |  8 +++
+ .../vault-popup-list-table.component.ts       |  2 +
+ ...vault-quick-type-filters.component.spec.ts | 70 +++++++------------
+ .../vault-quick-type-filters.component.ts     | 31 ++++----
+ .../table/v2/bit-table-toolbar.component.html |  4 ++
+ .../table/v2/bit-table-toolbar.component.ts   |  6 ++
+ 8 files changed, 76 insertions(+), 66 deletions(-)
+
+diff --git a/apps/browser/src/vault/popup/components/vault/vault-header/vault-header.component.html b/apps/browser/src/vault/popup/components/vault/vault-header/vault-header.component.html
+index d429f13f..0dde1bab 100644
+--- a/apps/browser/src/vault/popup/components/vault/vault-header/vault-header.component.html
++++ b/apps/browser/src/vault/popup/components/vault/vault-header/vault-header.component.html
+@@ -26,7 +26,12 @@
+     }
+   </div>
+ </div>
+-<app-vault-quick-type-filters></app-vault-quick-type-filters>
++<app-vault-quick-type-filters
++  class="tw-block tw-mt-2"
++  [options]="cipherTypes$ | async"
++  [selected]="selectedCipherType$ | async"
++  (selectedChange)="setCipherType($event)"
++></app-vault-quick-type-filters>
+ <bit-disclosure
+   #disclosureRef
+   [open]="initialDisclosureVisibility$ | async"
+diff --git a/apps/browser/src/vault/popup/components/vault/vault-header/vault-header.component.ts b/apps/browser/src/vault/popup/components/vault/vault-header/vault-header.component.ts
+index 39761352..379673b6 100644
+--- a/apps/browser/src/vault/popup/components/vault/vault-header/vault-header.component.ts
++++ b/apps/browser/src/vault/popup/components/vault/vault-header/vault-header.component.ts
+@@ -2,10 +2,11 @@
+ // @ts-strict-ignore
+ import { CommonModule } from "@angular/common";
+ import { Component, inject, NgZone, ViewChild } from "@angular/core";
+-import { combineLatest, map, take } from "rxjs";
++import { combineLatest, map, startWith, take } from "rxjs";
+ 
+ import { JslibModule } from "@bitwarden/angular/jslib.module";
+ import { I18nService } from "@bitwarden/common/platform/abstractions/i18n.service";
++import { CipherType } from "@bitwarden/common/vault/enums";
+ import {
+   DisclosureComponent,
+   DisclosureTriggerForDirective,
+@@ -50,6 +51,13 @@ export class VaultHeaderComponent {
+ 
+   protected numberOfAppliedFilters$ = this.vaultPopupListFiltersService.numberOfAppliedFilters$;
+ 
++  protected cipherTypes$ = this.vaultPopupListFiltersService.cipherTypes$;
++
++  protected selectedCipherType$ =
++    this.vaultPopupListFiltersService.filterForm.controls.cipherType.valueChanges.pipe(
++      startWith(this.vaultPopupListFiltersService.filterForm.controls.cipherType.value),
++    );
++
+   /** Emits true when the number of filters badge should be applied. */
+   protected showBadge$ = combineLatest([
+     this.numberOfAppliedFilters$,
+@@ -74,6 +82,10 @@ export class VaultHeaderComponent {
+     private i18nService: I18nService,
+   ) {}
+ 
++  protected setCipherType(type: CipherType | null) {
++    this.vaultPopupListFiltersService.filterForm.controls.cipherType.setValue(type);
++  }
++
+   async toggleFilters(isShown: boolean) {
+     await this.vaultPopupListFiltersService.updateFilterVisibility(isShown);
+   }
+diff --git a/apps/browser/src/vault/popup/components/vault/vault-popup-list-table/vault-popup-list-table.component.html b/apps/browser/src/vault/popup/components/vault/vault-popup-list-table/vault-popup-list-table.component.html
+index f93c2e00..9546ff89 100644
+--- a/apps/browser/src/vault/popup/components/vault/vault-popup-list-table/vault-popup-list-table.component.html
++++ b/apps/browser/src/vault/popup/components/vault/vault-popup-list-table/vault-popup-list-table.component.html
+@@ -30,7 +30,15 @@
+       [appAutofocus]="autofocusSearch"
+     ></bit-search>
+ 
++    <app-vault-quick-type-filters
++      slot="below-search"
++      [options]="cipherTypeOptions()"
++      [selected]="$any(typeMenu.value())"
++      (selectedChange)="typeMenu.setValue($event)"
++    ></app-vault-quick-type-filters>
++
+     <bit-filter-menu
++      #typeMenu
+       key="cipherType"
+       [placeholderText]="'type' | i18n"
+       [unsetLabel]="'all' | i18n"
+diff --git a/apps/browser/src/vault/popup/components/vault/vault-popup-list-table/vault-popup-list-table.component.ts b/apps/browser/src/vault/popup/components/vault/vault-popup-list-table/vault-popup-list-table.component.ts
+index 300f90f0..e4b1561d 100644
+--- a/apps/browser/src/vault/popup/components/vault/vault-popup-list-table/vault-popup-list-table.component.ts
++++ b/apps/browser/src/vault/popup/components/vault/vault-popup-list-table/vault-popup-list-table.component.ts
+@@ -100,6 +100,7 @@ import { PopupCipherViewLike } from "../../../views/popup-cipher.view";
+ import { ItemCopyActionsComponent } from "../item-copy-action/item-copy-actions.component";
+ import { ItemMoreOptionsComponent } from "../item-more-options/item-more-options.component";
+ import { VaultFiltersTourComponent } from "../vault-filters-tour/vault-filters-tour.component";
++import { VaultQuickTypeFiltersComponent } from "../vault-quick-type-filters/vault-quick-type-filters.component";
+ import { VAULT_ROW_ICON, VaultRowIcon } from "../vault-row-slots/vault-row-icon.token";
+ import { VaultRowSubtitleComponent } from "../vault-row-slots/vault-row-subtitle.component";
+ 
+@@ -158,6 +159,7 @@ function contributedFilter(filter: VaultItemFilter | null): VaultItemFilter | nu
+     ScrollCollapseSourceDirective,
+     CollapseOnScrollDirective,
+     FilterMenuModule,
++    VaultQuickTypeFiltersComponent,
+     IconButtonModule,
+     IconComponent,
+     SearchModule,
+diff --git a/apps/browser/src/vault/popup/components/vault/vault-quick-type-filters/vault-quick-type-filters.component.spec.ts b/apps/browser/src/vault/popup/components/vault/vault-quick-type-filters/vault-quick-type-filters.component.spec.ts
+index 3d24201c..7fdb2583 100644
+--- a/apps/browser/src/vault/popup/components/vault/vault-quick-type-filters/vault-quick-type-filters.component.spec.ts
++++ b/apps/browser/src/vault/popup/components/vault/vault-quick-type-filters/vault-quick-type-filters.component.spec.ts
+@@ -1,53 +1,37 @@
+ import { ComponentFixture, TestBed } from "@angular/core/testing";
+-import { FormBuilder } from "@angular/forms";
+-import { BehaviorSubject } from "rxjs";
+ 
+ import { I18nService } from "@bitwarden/common/platform/abstractions/i18n.service";
+ import { CipherType } from "@bitwarden/common/vault/enums";
+ import { ChipGroupItem } from "@bitwarden/components";
+ 
+-import {
+-  PopupListFilter,
+-  VaultPopupListFiltersService,
+-} from "../../../services/vault-popup-list-filters.service";
+-
+ import { VaultQuickTypeFiltersComponent } from "./vault-quick-type-filters.component";
+ 
+ describe("VaultQuickTypeFiltersComponent", () => {
+   let fixture: ComponentFixture<VaultQuickTypeFiltersComponent>;
+   let component: VaultQuickTypeFiltersComponent;
+-  let filterForm: ReturnType<FormBuilder["group"]>;
++  let emitted: (CipherType | null)[];
+ 
+   const chips = (): ChipGroupItem[] => (component as any).chips();
+   const select = (id: string) => (component as any).select({ id, label: id });
++  const setSelected = (type: CipherType | null) => {
++    fixture.componentRef.setInput("selected", type);
++    fixture.detectChanges();
++  };
+ 
+   beforeEach(async () => {
+-    filterForm = new FormBuilder().group<PopupListFilter>({
+-      organization: null,
+-      collection: null,
+-      folder: null,
+-      cipherType: null,
+-    });
+-
+     await TestBed.configureTestingModule({
+       imports: [VaultQuickTypeFiltersComponent],
+-      providers: [
+-        { provide: I18nService, useValue: { t: (key: string) => key } },
+-        {
+-          provide: VaultPopupListFiltersService,
+-          useValue: {
+-            filterForm,
+-            cipherTypes$: new BehaviorSubject([
+-              { value: CipherType.Login, label: "typeLogin", icon: "bwi-globe" },
+-              { value: CipherType.SecureNote, label: "typeNote", icon: "bwi-sticky-note" },
+-            ]),
+-          },
+-        },
+-      ],
++      providers: [{ provide: I18nService, useValue: { t: (key: string) => key } }],
+     }).compileComponents();
+ 
+     fixture = TestBed.createComponent(VaultQuickTypeFiltersComponent);
+     component = fixture.componentInstance;
++    fixture.componentRef.setInput("options", [
++      { value: CipherType.Login, label: "typeLogin", icon: "bwi-globe" },
++      { value: CipherType.SecureNote, label: "typeNote", icon: "bwi-sticky-note" },
++    ]);
++    emitted = [];
++    component.selectedChange.subscribe((v) => emitted.push(v));
+     fixture.detectChanges();
+   });
+ 
+@@ -57,34 +41,28 @@ describe("VaultQuickTypeFiltersComponent", () => {
+       ["typeLogin", "subtle"],
+       ["typeNote", "subtle"],
+     ]);
++    expect(fixture.nativeElement.querySelectorAll("button").length).toBe(3);
+   });
+ 
+-  it("sets the type filter when a type chip is selected", () => {
++  it("emits the type when a type chip is clicked", () => {
+     select(String(CipherType.SecureNote));
+-
+-    expect(filterForm.value.cipherType).toBe(CipherType.SecureNote);
+-    expect(chips().find((c) => c.label === "typeNote")?.variant).toBe("primary");
+-    expect(chips().find((c) => c.label === "all")?.variant).toBe("subtle");
++    expect(emitted).toEqual([CipherType.SecureNote]);
+   });
+ 
+-  it("clears the type filter when All is selected", () => {
+-    filterForm.patchValue({ cipherType: CipherType.Login });
+-
++  it("emits null when All is clicked", () => {
++    setSelected(CipherType.Login);
+     select("all");
+-
+-    expect(filterForm.value.cipherType).toBeNull();
++    expect(emitted).toEqual([null]);
+   });
+ 
+-  it("clears the type filter when the selected type chip is selected again", () => {
+-    select(String(CipherType.Login));
++  it("emits null when the selected chip is clicked again", () => {
++    setSelected(CipherType.Login);
+     select(String(CipherType.Login));
+-
+-    expect(filterForm.value.cipherType).toBeNull();
++    expect(emitted).toEqual([null]);
+   });
+ 
+-  it("follows the type chosen in the filter panel", () => {
+-    filterForm.patchValue({ cipherType: CipherType.Login });
+-
+-    expect(chips().find((c) => c.label === "typeLogin")?.variant).toBe("primary");
++  it("highlights the selected type", () => {
++    setSelected(CipherType.SecureNote);
++    expect(chips().map((c) => c.variant)).toEqual(["subtle", "subtle", "primary"]);
+   });
+ });
+diff --git a/apps/browser/src/vault/popup/components/vault/vault-quick-type-filters/vault-quick-type-filters.component.ts b/apps/browser/src/vault/popup/components/vault/vault-quick-type-filters/vault-quick-type-filters.component.ts
+index a1af7149..c6dc1ac4 100644
+--- a/apps/browser/src/vault/popup/components/vault/vault-quick-type-filters/vault-quick-type-filters.component.ts
++++ b/apps/browser/src/vault/popup/components/vault/vault-quick-type-filters/vault-quick-type-filters.component.ts
+@@ -1,26 +1,22 @@
+-import { ChangeDetectionStrategy, Component, computed, inject } from "@angular/core";
+-import { toSignal } from "@angular/core/rxjs-interop";
+-import { startWith } from "rxjs";
++import { ChangeDetectionStrategy, Component, computed, inject, input, output } from "@angular/core";
+ 
+ import { JslibModule } from "@bitwarden/angular/jslib.module";
+ import { I18nService } from "@bitwarden/common/platform/abstractions/i18n.service";
+ import { CipherType } from "@bitwarden/common/vault/enums";
+-import { ChipActionComponent, ChipGroupItem } from "@bitwarden/components";
+-
+-import { VaultPopupListFiltersService } from "../../../services/vault-popup-list-filters.service";
++import { ChipActionComponent, ChipFilterOption, ChipGroupItem } from "@bitwarden/components";
+ 
+ const ALL = "all";
+ 
+ /**
+  * Always-visible row of item type chips (All, Login, Card, Identity, Note, ...) above the vault
+- * list, so a type can be picked with one click instead of opening the filter panel. It drives the
+- * same `cipherType` filter as the "Type" chip in that panel, so the two always agree.
++ * list, so a type can be picked with one click instead of opening the filter panel. The host
++ * binds it to its own "Type" filter, so the two always agree.
+  */
+ @Component({
+   selector: "app-vault-quick-type-filters",
+   template: `<div
+     role="group"
+-    class="tw-flex tw-flex-wrap tw-gap-1 tw-mt-2"
++    class="tw-flex tw-flex-wrap tw-gap-1"
+     data-testid="quick-type-filters"
+     [attr.aria-label]="'type' | i18n"
+   >
+@@ -41,15 +37,14 @@ const ALL = "all";
+   changeDetection: ChangeDetectionStrategy.OnPush,
+ })
+ export class VaultQuickTypeFiltersComponent {
+-  private readonly filtersService = inject(VaultPopupListFiltersService);
+   private readonly i18nService = inject(I18nService);
+-  private readonly cipherTypeControl = this.filtersService.filterForm.controls.cipherType;
+ 
+-  private readonly options = toSignal(this.filtersService.cipherTypes$, { initialValue: [] });
+-  private readonly selected = toSignal(
+-    this.cipherTypeControl.valueChanges.pipe(startWith(this.cipherTypeControl.value)),
+-    { initialValue: null },
+-  );
++  /** The item types to offer, as the "Type" filter lists them. */
++  readonly options = input<ChipFilterOption<CipherType>[] | null>([]);
++  /** The selected type; `null` means all items. */
++  readonly selected = input<CipherType | null | undefined>(null);
++  /** Emits the newly selected type, or `null` for all items. */
++  readonly selectedChange = output<CipherType | null>();
+ 
+   protected readonly chips = computed<ChipGroupItem[]>(() => {
+     const selected = this.selected() ?? null;
+@@ -60,7 +55,7 @@ export class VaultQuickTypeFiltersComponent {
+         startIcon: "bwi-list",
+         variant: selected === null ? "primary" : "subtle",
+       },
+-      ...this.options().map((o): ChipGroupItem => ({
++      ...(this.options() ?? []).map((o): ChipGroupItem => ({
+         id: String(o.value),
+         label: o.label,
+         startIcon: o.icon,
+@@ -72,6 +67,6 @@ export class VaultQuickTypeFiltersComponent {
+   protected select(chip: ChipGroupItem): void {
+     const type = chip.id === ALL ? null : (Number(chip.id) as CipherType);
+     // Clicking the chip that is already selected goes back to all items.
+-    this.cipherTypeControl.setValue(type === this.selected() ? null : type);
++    this.selectedChange.emit(type === (this.selected() ?? null) ? null : type);
+   }
+ }
+diff --git a/libs/components/src/table/v2/bit-table-toolbar.component.html b/libs/components/src/table/v2/bit-table-toolbar.component.html
+index 859cb43f..784b8a5d 100644
+--- a/libs/components/src/table/v2/bit-table-toolbar.component.html
++++ b/libs/components/src/table/v2/bit-table-toolbar.component.html
+@@ -48,6 +48,10 @@
+       <ng-content select="[slot=end]"></ng-content>
+     </bit-button-group>
+   </div>
++  <!-- Optional content under the search row, e.g. a row of one-click filter shortcuts. -->
++  <div [class]="belowSearchClasses()">
++    <ng-content select="[slot=below-search]"></ng-content>
++  </div>
+   <!--
+     The filter row: the projected chips and the item count. Hidden (not removed) while
+     collapsed so the chips stay instantiated to back the dialog and the active-filter chips below.
+diff --git a/libs/components/src/table/v2/bit-table-toolbar.component.ts b/libs/components/src/table/v2/bit-table-toolbar.component.ts
+index 741ad6b2..7ab8f099 100644
+--- a/libs/components/src/table/v2/bit-table-toolbar.component.ts
++++ b/libs/components/src/table/v2/bit-table-toolbar.component.ts
+@@ -274,6 +274,12 @@ export class BitTableToolbarComponent {
+     ...(this.isList() ? ["tw-pt-0", "tw-pb-2"] : ["tw-py-3"]),
+   ]);
+ 
++  protected readonly belowSearchClasses = computed(() => [
++    this.insetX(),
++    "tw-pb-2",
++    "empty:tw-hidden",
++  ]);
++
+   protected readonly searchRowClasses = computed(() => [
+     "tw-flex",
+     "tw-flex-wrap",
+-- 
+2.43.0
+
