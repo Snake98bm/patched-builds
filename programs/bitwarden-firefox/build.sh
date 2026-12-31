@@ -23,6 +23,6 @@ fi
 npm ci --no-audit --no-fund
 cd apps/browser
 # The tests for the code our patches change.
-npx jest src/autofill/services/autofill.service.spec.ts src/vault/popup
+npx jest src/autofill/services/autofill.service.spec.ts src/autofill/background/notification.background.spec.ts src/autofill/utils/password-with-totp.spec.ts src/vault/popup
 npm run dist:firefox
 cp dist/oss-dist-firefox.zip "$OUT/firefox.zip"
