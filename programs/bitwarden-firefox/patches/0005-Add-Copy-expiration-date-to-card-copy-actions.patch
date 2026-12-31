@@ -1,0 +1,372 @@
+From 9a640677b429424cc79d01ebe66c1cd5c144e679 Mon Sep 17 00:00:00 2001
+From: Snake98bm <37090258+Snake98bm@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 21:32:49 +0000
+Subject: [PATCH] Add "Copy expiration date" to card copy actions
+
+Cards get a third copy action next to number and security code. It copies
+the expiration date as MM/YY (e.g. 08/30), the format card payment forms
+usually ask for. It needs both the month and the year to be set.
+
+- CardView.expirationForCopy builds the MM/YY value.
+- New "expirationDate" copy action (re-prompt protected like the number).
+- The SDK list view carries no expiration date, so for list rows the action
+  is offered for any card with a number and read on copy.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_016gRbkYjWoDBbx3BYoGzd8X
+---
+ apps/browser/src/_locales/en/messages.json    |  6 +++++
+ .../vault-popup-list-table.stories.ts         |  2 ++
+ apps/desktop/src/locales/en/messages.json     |  6 +++++
+ apps/web/src/locales/en/messages.json         |  6 +++++
+ .../src/vault/models/view/card.view.spec.ts   | 23 ++++++++++++++++
+ .../common/src/vault/models/view/card.view.ts | 13 +++++++++
+ .../utils/cipher-view-like-utils.spec.ts      | 19 +++++++++++++
+ .../src/vault/utils/cipher-view-like-utils.ts | 11 ++++++++
+ .../components/copy-cipher-field.directive.ts |  2 ++
+ .../item-copy-actions.component.html          | 18 +++++++++++++
+ .../item-copy-actions.component.spec.ts       | 27 +++++++++++++++++--
+ .../item-copy-actions.component.ts            |  4 ++-
+ .../src/services/copy-cipher-field.service.ts |  2 ++
+ 13 files changed, 136 insertions(+), 3 deletions(-)
+
+diff --git a/apps/browser/src/_locales/en/messages.json b/apps/browser/src/_locales/en/messages.json
+index bd4d2c2f..021deaae 100644
+--- a/apps/browser/src/_locales/en/messages.json
++++ b/apps/browser/src/_locales/en/messages.json
+@@ -168,6 +168,12 @@
+   "copySecurityCode": {
+     "message": "Copy security code"
+   },
++  "copyExpirationDate": {
++    "message": "Copy expiration date"
++  },
++  "noExpirationDate": {
++    "message": "No expiration date"
++  },
+   "copyName": {
+     "message": "Copy name"
+   },
+diff --git a/apps/browser/src/vault/popup/components/vault/vault-popup-list-table/vault-popup-list-table.stories.ts b/apps/browser/src/vault/popup/components/vault/vault-popup-list-table/vault-popup-list-table.stories.ts
+index e3995800..71a65231 100644
+--- a/apps/browser/src/vault/popup/components/vault/vault-popup-list-table/vault-popup-list-table.stories.ts
++++ b/apps/browser/src/vault/popup/components/vault/vault-popup-list-table/vault-popup-list-table.stories.ts
+@@ -619,6 +619,8 @@ const buildProviders = (args: StoryArgs) => {
+           copyVerificationCode: "Copy verification code",
+           copyNumber: "Copy number",
+           copySecurityCode: "Copy security code",
++          copyExpirationDate: "Copy expiration date",
++          noExpirationDate: "No expiration date",
+           copyEmail: "Copy email",
+           copyAddress: "Copy address",
+           copyPhone: "Copy phone",
+diff --git a/apps/desktop/src/locales/en/messages.json b/apps/desktop/src/locales/en/messages.json
+index 94e37b87..b36a01ad 100644
+--- a/apps/desktop/src/locales/en/messages.json
++++ b/apps/desktop/src/locales/en/messages.json
+@@ -2305,6 +2305,12 @@
+     "message": "Copy security code",
+     "description": "Copy credit card security code (CVV)"
+   },
++  "copyExpirationDate": {
++    "message": "Copy expiration date"
++  },
++  "noExpirationDate": {
++    "message": "No expiration date"
++  },
+   "premiumMembership": {
+     "message": "Premium membership"
+   },
+diff --git a/apps/web/src/locales/en/messages.json b/apps/web/src/locales/en/messages.json
+index 568ae084..80b3aa3d 100644
+--- a/apps/web/src/locales/en/messages.json
++++ b/apps/web/src/locales/en/messages.json
+@@ -1738,6 +1738,12 @@
+     "message": "Copy security code",
+     "description": "Copy credit card security code (CVV)"
+   },
++  "copyExpirationDate": {
++    "message": "Copy expiration date"
++  },
++  "noExpirationDate": {
++    "message": "No expiration date"
++  },
+   "copyUri": {
+     "message": "Copy URI",
+     "description": "Copy URI to clipboard"
+diff --git a/libs/common/src/vault/models/view/card.view.spec.ts b/libs/common/src/vault/models/view/card.view.spec.ts
+index 33e7f90a..30cb3d9a 100644
+--- a/libs/common/src/vault/models/view/card.view.spec.ts
++++ b/libs/common/src/vault/models/view/card.view.spec.ts
+@@ -1,6 +1,29 @@
+ import { CardView } from "./card.view";
+ 
+ describe("CardView", () => {
++  describe("expirationForCopy", () => {
++    const card = (expMonth?: string, expYear?: string) =>
++      Object.assign(new CardView(), { expMonth, expYear });
++
++    it.each([
++      ["3", "2028", "03/28"],
++      ["03", "28", "03/28"],
++      ["12", "2030", "12/30"],
++      ["1", "5", "01/05"],
++    ])("formats month %p and year %p as %p", (month, year, expected) => {
++      expect(card(month, year).expirationForCopy).toBe(expected);
++    });
++
++    it.each([
++      [undefined, "2028"],
++      ["3", undefined],
++      ["13", "2028"],
++      ["", ""],
++    ])("is undefined for month %p and year %p", (month, year) => {
++      expect(card(month, year).expirationForCopy).toBeUndefined();
++    });
++  });
++
+   describe("toSdkCardView", () => {
+     it("should convert populated fields", () => {
+       const cardView = new CardView();
+diff --git a/libs/common/src/vault/models/view/card.view.ts b/libs/common/src/vault/models/view/card.view.ts
+index 2714cd95..7436dfeb 100644
+--- a/libs/common/src/vault/models/view/card.view.ts
++++ b/libs/common/src/vault/models/view/card.view.ts
+@@ -80,6 +80,19 @@ export class CardView extends ItemView implements SdkCardView {
+     return exp;
+   }
+ 
++  /**
++   * The expiration date as card payment forms usually ask for it, `MM/YY` (e.g. "03/28").
++   * `undefined` unless both the month and the year are set.
++   */
++  get expirationForCopy(): string | undefined {
++    const month = parseInt(this.expMonth ?? "", 10);
++    const year = this.expYear ? normalizeExpiryYearFormat(this.expYear) : null;
++    if (!(month >= 1 && month <= 12) || !year) {
++      return undefined;
++    }
++    return ("0" + month).slice(-2) + "/" + `${year}`.slice(-2);
++  }
++
+   static fromJSON(obj: Partial<Jsonify<CardView>> | undefined): CardView {
+     return Object.assign(new CardView(), obj);
+   }
+diff --git a/libs/common/src/vault/utils/cipher-view-like-utils.spec.ts b/libs/common/src/vault/utils/cipher-view-like-utils.spec.ts
+index 77d0e407..fa2b1da1 100644
+--- a/libs/common/src/vault/utils/cipher-view-like-utils.spec.ts
++++ b/libs/common/src/vault/utils/cipher-view-like-utils.spec.ts
+@@ -653,6 +653,10 @@ describe("CipherViewLikeUtils", () => {
+ 
+         expect(CipherViewLikeUtils.hasCopyableValue(cipherView, "cardNumber")).toBe(true);
+         expect(CipherViewLikeUtils.hasCopyableValue(cipherView, "securityCode")).toBe(true);
++        expect(CipherViewLikeUtils.hasCopyableValue(cipherView, "expirationDate")).toBe(false);
++
++        cipherView.card = { expirationForCopy: "03/28" } as any;
++        expect(CipherViewLikeUtils.hasCopyableValue(cipherView, "expirationDate")).toBe(true);
+       });
+ 
+       it("returns true for identity fields", () => {
+@@ -775,6 +779,21 @@ describe("CipherViewLikeUtils", () => {
+ 
+         expect(CipherViewLikeUtils.hasCopyableValue(cipherListView, "cardNumber")).toBe(true);
+         expect(CipherViewLikeUtils.hasCopyableValue(cipherListView, "securityCode")).toBe(true);
++        expect(CipherViewLikeUtils.hasCopyableValue(cipherListView, "expirationDate")).toBe(true);
++      });
++
++      it("offers the expiration date only for a card list view with a number", () => {
++        const noNumber = {
++          type: { card: { brand: "Visa" } },
++          copyableFields: ["CardSecurityCode"],
++        } as CipherListView;
++        const login = {
++          type: { login: {} },
++          copyableFields: ["CardNumber"],
++        } as unknown as CipherListView;
++
++        expect(CipherViewLikeUtils.hasCopyableValue(noNumber, "expirationDate")).toBe(false);
++        expect(CipherViewLikeUtils.hasCopyableValue(login, "expirationDate")).toBe(false);
+       });
+ 
+       it("returns true for copyable fields in an sshKey ciphers", () => {
+diff --git a/libs/common/src/vault/utils/cipher-view-like-utils.ts b/libs/common/src/vault/utils/cipher-view-like-utils.ts
+index 66bab6c6..518b43be 100644
+--- a/libs/common/src/vault/utils/cipher-view-like-utils.ts
++++ b/libs/common/src/vault/utils/cipher-view-like-utils.ts
+@@ -331,6 +331,15 @@ export class CipherViewLikeUtils {
+         }
+       }
+ 
++      // The list view carries no expiration date, so offer it for any card with a number;
++      // the full cipher is decrypted when it is copied.
++      if (copyField === "expirationDate") {
++        return (
++          this.getType(cipher) === CipherType.Card &&
++          (cipher.copyableFields?.includes("CardNumber") ?? false)
++        );
++      }
++
+       let _copyField = copyField;
+ 
+       if (_copyField === "username" && this.getType(cipher) === CipherType.Identity) {
+@@ -352,6 +361,8 @@ export class CipherViewLikeUtils {
+         return !!cipher.card?.number;
+       case "securityCode":
+         return !!cipher.card?.code;
++      case "expirationDate":
++        return !!cipher.card?.expirationForCopy;
+       case "email":
+         return !!cipher.identity?.email;
+       case "phone":
+diff --git a/libs/vault/src/components/copy-cipher-field.directive.ts b/libs/vault/src/components/copy-cipher-field.directive.ts
+index 9d940256..05e30fc4 100644
+--- a/libs/vault/src/components/copy-cipher-field.directive.ts
++++ b/libs/vault/src/components/copy-cipher-field.directive.ts
+@@ -152,6 +152,8 @@ export class CopyCipherFieldDirective implements OnChanges {
+         return _cipher.card?.number;
+       case "securityCode":
+         return _cipher.card?.code;
++      case "expirationDate":
++        return _cipher.card?.expirationForCopy;
+       case "email":
+         return _cipher.identity?.email;
+       case "phone":
+diff --git a/libs/vault/src/components/item-copy-actions/item-copy-actions.component.html b/libs/vault/src/components/item-copy-actions/item-copy-actions.component.html
+index cfca6c11..9b8ff217 100644
+--- a/libs/vault/src/components/item-copy-actions/item-copy-actions.component.html
++++ b/libs/vault/src/components/item-copy-actions/item-copy-actions.component.html
+@@ -120,6 +120,21 @@
+         "
+       ></button>
+     </bit-item-action>
++    <bit-item-action>
++      <button
++        type="button"
++        bitIconButton="bwi-calendar"
++        size="small"
++        appCopyField="expirationDate"
++        [cipher]="_cipher"
++        [disabled]="disabled()"
++        [label]="
++          CipherViewLikeUtils.hasCopyableValue(_cipher, 'expirationDate')
++            ? ('copyExpirationDate' | i18n)
++            : ('noExpirationDate' | i18n)
++        "
++      ></button>
++    </bit-item-action>
+   } @else {
+     <bit-item-action>
+       @if (singleCopyableCard) {
+@@ -150,6 +165,9 @@
+           <button type="button" bitMenuItem appCopyField="securityCode" [cipher]="_cipher">
+             {{ "copySecurityCode" | i18n }}
+           </button>
++          <button type="button" bitMenuItem appCopyField="expirationDate" [cipher]="_cipher">
++            {{ "copyExpirationDate" | i18n }}
++          </button>
+         </bit-menu>
+       }
+     </bit-item-action>
+diff --git a/libs/vault/src/components/item-copy-actions/item-copy-actions.component.spec.ts b/libs/vault/src/components/item-copy-actions/item-copy-actions.component.spec.ts
+index e9ebbe30..ac41dea1 100644
+--- a/libs/vault/src/components/item-copy-actions/item-copy-actions.component.spec.ts
++++ b/libs/vault/src/components/item-copy-actions/item-copy-actions.component.spec.ts
+@@ -125,21 +125,31 @@ describe("VaultItemCopyActionsComponent", () => {
+       });
+ 
+       it("uses the copy labels when the card fields are populated", () => {
+-        (component.cipher() as any).__copyable = { cardNumber: true, securityCode: true };
++        (component.cipher() as any).__copyable = {
++          cardNumber: true,
++          securityCode: true,
++          expirationDate: true,
++        };
+ 
+         fixture.detectChanges();
+ 
+         expect(labelFor("bwi-hashtag")).toBe("translated-copyNumber");
+         expect(labelFor("bwi-key")).toBe("translated-copySecurityCode");
++        expect(labelFor("bwi-calendar")).toBe("translated-copyExpirationDate");
+       });
+ 
+       it("uses the empty-state labels when the card fields are not populated", () => {
+-        (component.cipher() as any).__copyable = { cardNumber: false, securityCode: false };
++        (component.cipher() as any).__copyable = {
++          cardNumber: false,
++          securityCode: false,
++          expirationDate: false,
++        };
+ 
+         fixture.detectChanges();
+ 
+         expect(labelFor("bwi-hashtag")).toBe("translated-noNumber");
+         expect(labelFor("bwi-key")).toBe("translated-noSecurityCode");
++        expect(labelFor("bwi-calendar")).toBe("translated-noExpirationDate");
+       });
+     });
+   });
+@@ -326,6 +336,19 @@ describe("VaultItemCopyActionsComponent", () => {
+   });
+ 
+   describe("singleCopyableCard", () => {
++    it("returns the expiration date when it is the only available card value", () => {
++      (component.cipher() as any).__copyable = {
++        securityCode: false,
++        cardNumber: false,
++        expirationDate: true,
++      };
++
++      expect(component.singleCopyableCard).toEqual({
++        key: "copyExpirationDate",
++        field: "expirationDate",
++      });
++    });
++
+     it("returns security code when it is the only available card value", () => {
+       (component.cipher() as any).__copyable = {
+         securityCode: true,
+diff --git a/libs/vault/src/components/item-copy-actions/item-copy-actions.component.ts b/libs/vault/src/components/item-copy-actions/item-copy-actions.component.ts
+index 8eab872b..6ae56b2c 100644
+--- a/libs/vault/src/components/item-copy-actions/item-copy-actions.component.ts
++++ b/libs/vault/src/components/item-copy-actions/item-copy-actions.component.ts
+@@ -74,6 +74,7 @@ export class VaultItemCopyActionsComponent {
+     const cardItems: CipherItem[] = [
+       { key: "copySecurityCode", field: "securityCode" },
+       { key: "copyNumber", field: "cardNumber" },
++      { key: "copyExpirationDate", field: "expirationDate" },
+     ];
+     return this.findSingleCopyableItem(this.cipher(), cardItems);
+   }
+@@ -180,7 +181,8 @@ export class VaultItemCopyActionsComponent {
+       return cipher.copyableFields.filter((field) => copyableCardFields.includes(field)).length;
+     }
+ 
+-    return [cipher.card.code, cipher.card.number].filter(Boolean).length;
++    return [cipher.card.code, cipher.card.number, cipher.card.expirationForCopy].filter(Boolean)
++      .length;
+   }
+ 
+   /** Sets the number of populated identity values for the cipher */
+diff --git a/libs/vault/src/services/copy-cipher-field.service.ts b/libs/vault/src/services/copy-cipher-field.service.ts
+index c1051373..c3d02881 100644
+--- a/libs/vault/src/services/copy-cipher-field.service.ts
++++ b/libs/vault/src/services/copy-cipher-field.service.ts
+@@ -26,6 +26,7 @@ export type CopyAction =
+   | "totp"
+   | "cardNumber"
+   | "securityCode"
++  | "expirationDate"
+   | "email"
+   | "phone"
+   | "address"
+@@ -87,6 +88,7 @@ const CopyActions: Record<CopyAction, CopyActionInfo> = {
+     protected: true,
+     event: EventType.Cipher_ClientCopiedCardCode,
+   },
++  expirationDate: { typeI18nKey: "expirationDate", protected: true },
+   email: { typeI18nKey: "email", protected: true },
+   phone: { typeI18nKey: "phone", protected: true },
+   address: { typeI18nKey: "address", protected: true },
+-- 
+2.43.0
+
