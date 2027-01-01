@@ -16,6 +16,11 @@
           "version": "2026.11.3.2",
           "update_link": "https://github.com/Snake98bm/patched-builds/releases/download/bitwarden-firefox-v2026.11.3.2/bitwarden-firefox-2026.11.3.2.xpi",
           "update_hash": "sha256:7df04fa763e13f4e9891ba0eb6e67dbc4dc3d117482411c602cce966eb1170ce"
+        },
+        {
+          "version": "2026.11.3.3",
+          "update_link": "https://github.com/Snake98bm/patched-builds/releases/download/bitwarden-firefox-v2026.11.3.3/bitwarden-firefox-2026.11.3.3.xpi",
+          "update_hash": "sha256:4e8677e8defd68e6b9c60eb9dacf88cd0770716eace4f4aee7e854833cdd52bb"
         }
       ]
     }
